@@ -3,7 +3,7 @@ import os
 from google import genai
 from google.genai import types
 
-os.environ["GEMINI_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = "YOUR_API_KEY_HERE"
 
 cliente = genai.Client()
 
@@ -11,8 +11,8 @@ cliente = genai.Client()
 def obter_palavra_e_dica(dificuldade):
     instrucoes = {
         "1": "palavra muito simples e curta (4 a 5 letras)",
-        "2": "palavra de tamanho médio (6 a 8 letras)",
-        "3": "palavra longa ou complexa (9 ou mais letras)",
+        "2": "palavra de tamanho médio que aborda diversas temas (6 a 8 letras)",
+        "3": "palavra longa ou complexa ue aborda diversas temas (9 ou mais letras)",
     }
     detalhe = instrucoes.get(dificuldade, instrucoes["2"])
 
@@ -59,6 +59,10 @@ def jogar_forca():
 
     letras_descobertas = ["_" for _ in palavra]
     letras_chutadas = set()
+
+    print("\n--- JOGO DA FORCA ---")
+    print(f"\nDica: {dica}")
+
     while tentativas_disponiveis > 0 and "_" in letras_descobertas:
         print(f"\npalavra: ({len(palavra)} letras ):", " ".join(letras_descobertas))
         print(f"tentativas_restantes: {tentativas_disponiveis}")
