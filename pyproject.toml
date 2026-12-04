@@ -1,0 +1,13 @@
+[project]
+name = "repl-nix-workspace"
+version = "0.1.0"
+description = "Jogo da forca e jogo da velha em Tkinter"
+requires-python = ">=3.12"
+dependencies = [
+    "google-genai>=3.7.0",
+    "sift-stack-py>=0.28.0",
+]
+
+[tool.uv]
+package = false
+

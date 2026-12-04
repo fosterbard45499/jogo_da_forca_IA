@@ -8,6 +8,8 @@ from google import genai
 from google.genai import errors
 from google.genai import types
 
+from jogo_da_velha import obter_jogada_gemini, verificar_vencedor
+
 
 def obter_palavra_e_dica(dificuldade, api_key=None):
     api_key = api_key or os.getenv("GEMINI_API_KEY")
@@ -75,6 +77,13 @@ class JogoDaForcaApp:
         self.root.bind("<KeyPress>", self.on_key_press)
 
         self.api_key = os.getenv("GEMINI_API_KEY")
+        self.velha_partida_id = 0
+        self.velha_modo = None
+        self.velha_tabuleiro = [""] * 9
+        self.velha_turno = "X"
+        self.velha_fim_de_jogo = False
+        self.velha_carregando = False
+        self.velha_mensagem = ""
         self.frame = None
         self.dificuldade = None
         self.palavra = ""
@@ -130,17 +139,73 @@ class JogoDaForcaApp:
     def mostrar_menu(self):
         self.carregando = False
         self.teclado_ativo = False
+        self.velha_partida_id += 1
+        self.velha_carregando = False
         self.limpar_janela()
-        self.criar_rotulo(self.frame, "JOGO DA", 18, self.CORES["texto_secundario"], "bold").pack(pady=(90, 0))
-        self.criar_rotulo(self.frame, "FORCA", 56, self.CORES["destaque"], "bold").pack()
+        self.criar_rotulo(self.frame, "CENTRAL DE", 18, self.CORES["texto_secundario"], "bold").pack(pady=(70, 0))
+        self.criar_rotulo(self.frame, "JOGOS", 56, self.CORES["destaque"], "bold").pack()
         self.criar_rotulo(
             self.frame,
-            "Descubra a palavra antes que as tentativas acabem.",
+            "Escolha um jogo para começar.",
             13,
             self.CORES["texto_secundario"],
-        ).pack(pady=(8, 34))
-        self.criar_botao(self.frame, "JOGAR", self.mostrar_dificuldades, principal=True).pack()
-        self.criar_rotulo(self.frame, "Escolha uma dificuldade e tente adivinhar!", 10, self.CORES["texto_secundario"]).pack(pady=25)
+        ).pack(pady=(8, 30))
+        self.criar_botao(self.frame, "JOGO DA VELHA", self.mostrar_modos_velha, principal=True).pack(fill="x", pady=7)
+        self.criar_botao(self.frame, "JOGO DA FORCA", self.mostrar_dificuldades).pack(fill="x", pady=7)
+        self.criar_rotulo(
+            self.frame,
+            "Jogue com outra pessoa ou desafie o Gemini.",
+            10,
+            self.CORES["texto_secundario"],
+        ).pack(pady=23)
+
+    def mostrar_modos_velha(self):
+        self.teclado_ativo = False
+        self.limpar_janela()
+        self.criar_rotulo(self.frame, "JOGO DA VELHA", 28, self.CORES["destaque"], "bold").pack(pady=(88, 8))
+        self.criar_rotulo(
+            self.frame,
+            "Escolha como quer jogar.",
+            13,
+            self.CORES["texto_secundario"],
+        ).pack(pady=(0, 30))
+        self.criar_botao(
+            self.frame,
+            "MULTIPLAYER LOCAL",
+            lambda: self.iniciar_velha("local"),
+            principal=True,
+        ).pack(fill="x", pady=7)
+        self.criar_botao(
+            self.frame,
+            "CONTRA O GEMINI",
+            lambda: self.iniciar_velha("gemini"),
+        ).pack(fill="x", pady=7)
+        self.criar_botao(self.frame, "VOLTAR AOS JOGOS", self.mostrar_menu).pack(pady=25)
+
+    def solicitar_chave_api(self):
+        if self.api_key:
+            return self.api_key
+
+        chave = simpledialog.askstring(
+            "Chave da API Gemini",
+            "Cole sua chave da API Gemini. A entrada ficará oculta:",
+            show="*",
+            parent=self.root,
+        )
+        if chave is None:
+            return None
+
+        chave = chave.strip()
+        if not chave:
+            messagebox.showwarning(
+                "Chave necessária",
+                "Informe uma chave da API para usar os recursos do Gemini.",
+                parent=self.root,
+            )
+            return None
+
+        self.api_key = chave
+        return self.api_key
 
     def mostrar_dificuldades(self):
         self.teclado_ativo = False
@@ -159,21 +224,9 @@ class JogoDaForcaApp:
         self.criar_botao(self.frame, "VOLTAR", self.mostrar_menu).pack(pady=25)
 
     def iniciar_partida(self, nivel):
-        if not self.api_key:
-            self.api_key = simpledialog.askstring(
-                "Chave da API Gemini",
-                "Cole sua chave da API Gemini. A entrada ficará oculta:",
-                show="*",
-                parent=self.root,
-            )
-            if self.api_key is None:
-                self.mostrar_dificuldades()
-                return
-            self.api_key = self.api_key.strip()
-            if not self.api_key:
-                messagebox.showwarning("Chave necessária", "Informe uma chave da API para gerar a palavra.", parent=self.root)
-                self.mostrar_dificuldades()
-                return
+        if not self.solicitar_chave_api():
+            self.mostrar_dificuldades()
+            return
 
         codigo, tentativas, _ = self.DIFICULDADES[nivel]
         self.dificuldade = nivel
@@ -190,6 +243,166 @@ class JogoDaForcaApp:
 
         thread = threading.Thread(target=self.gerar_palavra, args=(codigo,), daemon=True)
         thread.start()
+
+    def iniciar_velha(self, modo):
+        if modo == "gemini" and not self.solicitar_chave_api():
+            self.mostrar_modos_velha()
+            return
+
+        self.velha_partida_id += 1
+        self.velha_modo = modo
+        self.velha_tabuleiro = [""] * 9
+        self.velha_turno = "X"
+        self.velha_fim_de_jogo = False
+        self.velha_carregando = False
+        self.velha_mensagem = "Sua vez: jogue com X." if modo == "gemini" else "Vez de X."
+        self.mostrar_velha()
+
+    def mostrar_velha(self):
+        self.teclado_ativo = False
+        self.limpar_janela()
+
+        topo = tk.Frame(self.frame, bg=self.CORES["fundo"])
+        topo.pack(fill="x")
+        self.criar_botao(topo, "MENU", self.mostrar_menu).pack(side="left")
+        modo = "MULTIPLAYER LOCAL" if self.velha_modo == "local" else "VOCÊ (X)  ×  GEMINI (O)"
+        self.criar_rotulo(
+            topo,
+            modo,
+            11,
+            self.CORES["texto_secundario"],
+            "bold",
+        ).pack(side="right", pady=12)
+
+        self.criar_rotulo(self.frame, "JOGO DA VELHA", 27, self.CORES["destaque"], "bold").pack(pady=(40, 10))
+        if self.velha_fim_de_jogo:
+            vencedor = verificar_vencedor(self.velha_tabuleiro)
+            if vencedor is None:
+                status = "Deu velha! A partida terminou empatada."
+            elif self.velha_modo == "gemini":
+                status = "Você venceu!" if vencedor == "X" else "O Gemini venceu."
+            else:
+                status = f"Vitória de {vencedor}!"
+        elif self.velha_carregando:
+            status = "Gemini está pensando..."
+        else:
+            status = self.velha_mensagem
+        self.criar_rotulo(self.frame, status, 13, self.CORES["texto_secundario"]).pack(pady=(0, 24))
+
+        tabuleiro = tk.Frame(self.frame, bg=self.CORES["painel"], padx=12, pady=12)
+        tabuleiro.pack()
+        for indice, valor in enumerate(self.velha_tabuleiro):
+            ocupado = bool(valor)
+            aguardar_ia = self.velha_modo == "gemini" and self.velha_turno == "O"
+            estado = tk.DISABLED if ocupado or self.velha_fim_de_jogo or self.velha_carregando or aguardar_ia else tk.NORMAL
+            cor = self.CORES["destaque"] if valor == "X" else "#f4c95d" if valor == "O" else self.CORES["painel_secundario"]
+            cor_texto = self.CORES["fundo"] if ocupado else self.CORES["texto"]
+            tk.Button(
+                tabuleiro,
+                text=valor or " ",
+                command=lambda casa=indice: self.jogar_velha(casa),
+                state=estado,
+                bg=cor,
+                fg=cor_texto,
+                disabledforeground=self.CORES["fundo"] if ocupado else self.CORES["texto_secundario"],
+                activebackground=self.CORES["destaque"],
+                relief="flat",
+                cursor="hand2",
+                font=("Segoe UI", 30, "bold"),
+                width=4,
+                height=2,
+            ).grid(row=indice // 3, column=indice % 3, padx=5, pady=5)
+
+        if self.velha_mensagem.startswith("Não consegui") and not self.velha_fim_de_jogo:
+            self.criar_botao(
+                self.frame,
+                "TENTAR GEMINI NOVAMENTE",
+                self.solicitar_jogada_ia,
+                principal=True,
+            ).pack(pady=20)
+
+        if self.velha_fim_de_jogo:
+            botoes_finais = tk.Frame(self.frame, bg=self.CORES["fundo"])
+            botoes_finais.pack(pady=22)
+            self.criar_botao(
+                botoes_finais,
+                "JOGAR NOVAMENTE",
+                lambda: self.iniciar_velha(self.velha_modo),
+                principal=True,
+            ).pack(side="left", padx=6)
+            self.criar_botao(botoes_finais, "VOLTAR AOS JOGOS", self.mostrar_menu).pack(side="left", padx=6)
+
+    def jogar_velha(self, indice):
+        if (
+            self.velha_fim_de_jogo
+            or self.velha_carregando
+            or self.velha_tabuleiro[indice]
+            or (self.velha_modo == "gemini" and self.velha_turno == "O")
+        ):
+            return
+
+        self.velha_tabuleiro[indice] = self.velha_turno
+        if verificar_vencedor(self.velha_tabuleiro) or all(self.velha_tabuleiro):
+            self.velha_fim_de_jogo = True
+            self.mostrar_velha()
+            return
+
+        if self.velha_modo == "gemini":
+            self.velha_turno = "O"
+            self.velha_mensagem = "Gemini está pensando..."
+            self.solicitar_jogada_ia()
+            return
+
+        self.velha_turno = "O" if self.velha_turno == "X" else "X"
+        self.velha_mensagem = f"Vez de {self.velha_turno}."
+        self.mostrar_velha()
+
+    def solicitar_jogada_ia(self):
+        if self.velha_modo != "gemini" or self.velha_turno != "O" or self.velha_carregando:
+            return
+
+        self.velha_carregando = True
+        self.velha_mensagem = "Gemini está pensando..."
+        self.mostrar_velha()
+        partida_id = self.velha_partida_id
+        tabuleiro = tuple(self.velha_tabuleiro)
+        chave = self.api_key
+        threading.Thread(
+            target=self.consultar_jogada_ia,
+            args=(partida_id, tabuleiro, chave),
+            daemon=True,
+        ).start()
+
+    def consultar_jogada_ia(self, partida_id, tabuleiro, chave):
+        try:
+            indice = obter_jogada_gemini(tabuleiro, chave)
+        except Exception:
+            self.root.after(0, lambda: self.falha_jogada_ia(partida_id))
+        else:
+            self.root.after(0, lambda: self.jogada_ia_concluida(partida_id, indice))
+
+    def falha_jogada_ia(self, partida_id):
+        if partida_id != self.velha_partida_id:
+            return
+        self.velha_carregando = False
+        self.velha_mensagem = "Não consegui obter a jogada. Verifique a chave e tente novamente."
+        self.mostrar_velha()
+
+    def jogada_ia_concluida(self, partida_id, indice):
+        if partida_id != self.velha_partida_id or self.velha_modo != "gemini":
+            return
+        if not isinstance(indice, int) or not 0 <= indice < len(self.velha_tabuleiro) or self.velha_tabuleiro[indice]:
+            self.falha_jogada_ia(partida_id)
+            return
+
+        self.velha_carregando = False
+        self.velha_tabuleiro[indice] = "O"
+        if verificar_vencedor(self.velha_tabuleiro) or all(self.velha_tabuleiro):
+            self.velha_fim_de_jogo = True
+        else:
+            self.velha_turno = "X"
+            self.velha_mensagem = "Sua vez: jogue com X."
+        self.mostrar_velha()
 
     def gerar_palavra(self, codigo):
         try:
