@@ -1,5 +1,6 @@
 import json
 import unittest
+import weakref
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -26,6 +27,27 @@ class ObterJogadaGeminiTest(unittest.TestCase):
         client_class.return_value.models.generate_content.return_value = SimpleNamespace(
             text=json.dumps({"linha": 1, "coluna": 2})
         )
+
+        indice = obter_jogada_gemini(["X", "O", "", "", "X", "", "O", "", ""], "chave-de-teste")
+
+        self.assertEqual(indice, 5)
+
+    @patch("jogo_da_velha.genai.Client")
+    def test_mantem_cliente_vivo_durante_a_requisicao(self, client_class):
+        class FakeModels:
+            def __init__(self, client):
+                self.client = weakref.ref(client)
+
+            def generate_content(self, **kwargs):
+                if self.client() is None:
+                    raise RuntimeError("O cliente foi fechado antes da requisicao.")
+                return SimpleNamespace(text=json.dumps({"linha": 1, "coluna": 2}))
+
+        class FakeClient:
+            def __init__(self, api_key):
+                self.models = FakeModels(self)
+
+        client_class.side_effect = FakeClient
 
         indice = obter_jogada_gemini(["X", "O", "", "", "X", "", "O", "", ""], "chave-de-teste")
 

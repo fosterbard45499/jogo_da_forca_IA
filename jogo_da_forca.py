@@ -376,23 +376,29 @@ class JogoDaForcaApp:
     def consultar_jogada_ia(self, partida_id, tabuleiro, chave):
         try:
             indice = obter_jogada_gemini(tabuleiro, chave)
-        except Exception:
-            self.root.after(0, lambda: self.falha_jogada_ia(partida_id))
+        except (errors.APIError, json.JSONDecodeError, KeyError, TypeError, RuntimeError, ValueError) as erro:
+            self.root.after(0, lambda erro=erro: self.falha_jogada_ia(partida_id, erro))
         else:
             self.root.after(0, lambda: self.jogada_ia_concluida(partida_id, indice))
 
-    def falha_jogada_ia(self, partida_id):
+    def falha_jogada_ia(self, partida_id, erro=None):
         if partida_id != self.velha_partida_id:
             return
         self.velha_carregando = False
         self.velha_mensagem = "Não consegui obter a jogada. Verifique a chave e tente novamente."
         self.mostrar_velha()
+        if erro is not None:
+            messagebox.showerror(
+                "Erro ao consultar o Gemini",
+                f"{type(erro).__name__}: {erro}",
+                parent=self.root,
+            )
 
     def jogada_ia_concluida(self, partida_id, indice):
         if partida_id != self.velha_partida_id or self.velha_modo != "gemini":
             return
         if not isinstance(indice, int) or not 0 <= indice < len(self.velha_tabuleiro) or self.velha_tabuleiro[indice]:
-            self.falha_jogada_ia(partida_id)
+            self.falha_jogada_ia(partida_id, ValueError("O Gemini retornou uma posição ocupada ou inválida."))
             return
 
         self.velha_carregando = False

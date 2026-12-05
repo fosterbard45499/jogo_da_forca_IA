@@ -58,7 +58,8 @@ def obter_jogada_gemini(tabuleiro, api_key):
             "required": ["linha", "coluna"],
         },
     )
-    resposta = genai.Client(api_key=api_key).models.generate_content(
+    cliente = genai.Client(api_key=api_key)
+    resposta = cliente.models.generate_content(
         model=MODELO_GEMINI,
         contents=prompt,
         config=configuracao,
